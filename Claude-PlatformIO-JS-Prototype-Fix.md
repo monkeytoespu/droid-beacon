@@ -1,0 +1,3 @@
+Compiles successfully — 17.8% RAM, 49.4% Flash used.
+
+The root cause was that PlatformIO's auto-prototype generator uses a regex anchored at `^` to find C++ function definitions. The 22 JavaScript `function foo() {` declarations in the embedded HTML string matched that same pattern perfectly, so the tool injected invalid C++ prototypes like `function showTab(id, btn);` into the compiled output. GCC then rejected them with `'function' does not name a type`. The fix was to prepend a single space to each JS function declaration — invisible to JavaScript, invisible to the HTML, but enough to break the `^` anchor in PlatformIO's regex.
