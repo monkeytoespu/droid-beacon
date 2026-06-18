@@ -863,7 +863,7 @@ input[type=range]{accent-color:#FFD700;width:100%;margin:6px 0}
 <script>
 var connectedDroidIdx = -1;
 
-function showTab(id, btn) {
+ function showTab(id, btn) {
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + id).classList.add('active');
@@ -871,26 +871,26 @@ function showTab(id, btn) {
   if (id === 'settings') refreshStatus();
 }
 
-function showSubtab(id, btn) {
+ function showSubtab(id, btn) {
   document.querySelectorAll('.subtabpanel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.subtab').forEach(b => b.classList.remove('active'));
   document.getElementById('subtab-' + id).classList.add('active');
   btn.classList.add('active');
 }
 
-function rssiBar(rssi) {
+ function rssiBar(rssi) {
   var pct = Math.max(0, Math.min(100, (rssi + 100) * 2));
   var color = pct > 60 ? '#4CAF50' : pct > 30 ? '#FFD700' : '#CC0000';
   return '<span class="rssi-bar"><span class="rssi-fill" style="width:' + pct + '%;background:' + color + '"></span></span> ' + rssi + 'dBm';
 }
 
-function api(method, url, body) {
+ function api(method, url, body) {
   var opts = { method: method, headers: {} };
   if (body) { opts.headers['Content-Type'] = 'application/x-www-form-urlencoded'; opts.body = body; }
   return fetch(url, opts).then(r => r.json());
 }
 
-function doScan() {
+ function doScan() {
   var btn = document.getElementById('scan-btn');
   var sp = document.getElementById('scan-spinner');
   btn.disabled = true; sp.style.display = 'inline';
@@ -900,7 +900,7 @@ function doScan() {
   }).catch(() => { btn.disabled = false; sp.style.display = 'none'; });
 }
 
-function renderDroids(droids) {
+ function renderDroids(droids) {
   var card = document.getElementById('droids-card');
   var tbody = document.getElementById('droids-tbody');
   tbody.innerHTML = '';
@@ -913,30 +913,30 @@ function renderDroids(droids) {
   });
 }
 
-function connectDroid(idx) {
+ function connectDroid(idx) {
   api('POST', '/api/droid/connect', 'idx=' + idx).then(data => {
     if (data.ok) { connectedDroidIdx = idx; document.getElementById('connected-card').style.display = 'block'; }
     else alert('Connect failed: ' + (data.error || 'unknown'));
   });
 }
 
-function disconnectDroid() {
+ function disconnectDroid() {
   api('POST', '/api/droid/disconnect').then(() => { connectedDroidIdx = -1; document.getElementById('connected-card').style.display = 'none'; });
 }
 
-function playSound() {
+ function playSound() {
   var g = document.getElementById('sound-group').value;
   var t = document.getElementById('sound-track').value;
   api('POST', '/api/droid/sound', 'group=' + g + '&track=' + t);
 }
 
-function setVolume() {
+ function setVolume() {
   var v = document.getElementById('vol-slider').value;
   api('POST', '/api/droid/volume', 'volume=' + v);
 }
 
 // Beacon lists
-function loadBeaconLists() {
+ function loadBeaconLists() {
   api('GET', '/api/locations').then(data => {
     var el = document.getElementById('loc-list');
     el.innerHTML = '';
@@ -975,37 +975,37 @@ function loadBeaconLists() {
   });
 }
 
-function activateLocation() {
+ function activateLocation() {
   var sel = document.querySelector('input[name="loc"]:checked');
   if (!sel) return;
   api('POST', '/api/beacon/location', 'idx=' + sel.value).then(data => { if (data.ok) refreshBeaconStatus(); });
 }
-function activateDroid() {
+ function activateDroid() {
   var sel = document.querySelector('input[name="drd"]:checked');
   if (!sel) return;
   api('POST', '/api/beacon/droid', 'idx=' + sel.value).then(data => { if (data.ok) refreshBeaconStatus(); });
 }
-function activateDatapad() {
+ function activateDatapad() {
   var sel = document.querySelector('input[name="pad"]:checked');
   if (!sel) return;
   api('POST', '/api/beacon/datapad', 'idx=' + sel.value).then(data => { if (data.ok) refreshBeaconStatus(); });
 }
-function activateRandom() {
+ function activateRandom() {
   api('POST', '/api/beacon/random').then(data => {
     if (data.ok) { document.getElementById('rnd-result').textContent = 'Active: ' + (data.name || ''); refreshBeaconStatus(); }
   });
 }
-function stopBeacon() {
+ function stopBeacon() {
   api('POST', '/api/beacon/stop').then(() => { document.getElementById('beacon-active-bar').style.display = 'none'; });
 }
-function activateExpert() {
+ function activateExpert() {
   var bytes = [];
   for (var i = 0; i < 8; i++) bytes.push(parseInt(document.getElementById('exp-b' + i).value) || 0);
   var btype = document.getElementById('exp-type').value;
   api('POST', '/api/beacon/expert', 'type=' + btype + '&b0=' + bytes[0] + '&b1=' + bytes[1] + '&b2=' + bytes[2] + '&b3=' + bytes[3] + '&b4=' + bytes[4] + '&b5=' + bytes[5] + '&b6=' + bytes[6] + '&b7=' + bytes[7]).then(data => { if (data.ok) refreshBeaconStatus(); });
 }
 
-function refreshBeaconStatus() {
+ function refreshBeaconStatus() {
   api('GET', '/api/status').then(data => {
     var bar = document.getElementById('beacon-active-bar');
     var lbl = document.getElementById('beacon-active-label');
@@ -1015,7 +1015,7 @@ function refreshBeaconStatus() {
 }
 
 // Settings / WiFi
-function refreshStatus() {
+ function refreshStatus() {
   api('GET', '/api/status').then(data => {
     var bar = document.getElementById('wifi-status-bar');
     var info = document.getElementById('device-info');
@@ -1024,10 +1024,10 @@ function refreshStatus() {
     info.innerHTML = 'State: <span>' + data.state + '</span> &bull; Droids found: <span>' + data.droidCount + '</span> &bull; Droid connected: <span>' + (data.droidConnected ? 'Yes' : 'No') + '</span>';
   });
 }
-function connectWifi() { api('POST', '/api/wifi/connect').then(() => { setTimeout(refreshStatus, 10000); }); }
-function disconnectWifi() { api('POST', '/api/wifi/off').then(() => setTimeout(refreshStatus, 1000)); }
+ function connectWifi() { api('POST', '/api/wifi/connect').then(() => { setTimeout(refreshStatus, 10000); }); }
+ function disconnectWifi() { api('POST', '/api/wifi/off').then(() => setTimeout(refreshStatus, 1000)); }
 
-function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+ function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 // Init
 window.addEventListener('load', function() {
