@@ -670,12 +670,67 @@ bool wifi_connect_known() {
   return false;
 }
 
+#ifdef USE_NVS
+bool wifi_has_saved_network() {
+  return preferences.getString("wifi_ssid", "").length() > 0;
+}
+
+bool wifi_connect_saved() {
+  String ssid = preferences.getString("wifi_ssid", "");
+  String pass = preferences.getString("wifi_pass", "");
+  if (ssid.length() == 0) return false;
+
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP("DroidBeacon", "R2D2C3PO");
+  WiFi.disconnect(false);
+  delay(100);
+  WiFi.begin(ssid.c_str(), pass.c_str());
+  wifi_set_status(msg_wifi_connecting);
+
+  uint32_t start_time = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start_time < WIFI_CONNECT_TIMEOUT) {
+    delay(250);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    wifi_set_status(msg_wifi_connected);
+    return true;
+  }
+  wifi_set_status(msg_wifi_failed);
+  return false;
+}
+#endif
+
+// tries the user-saved network (set via the web UI) first, then falls back
+// to any networks compiled in via secrets.h
+bool wifi_connect_any() {
+  if (WiFi.status() == WL_CONNECTED) {
+    wifi_set_status(msg_wifi_connected);
+    return true;
+  }
+#ifdef USE_NVS
+  if (wifi_connect_saved()) return true;
+#endif
+  return wifi_connect_known();
+}
+
 // -----------------------------------------------------------------------
 // Web server JSON helper
 // -----------------------------------------------------------------------
 void sendJSON(int code, const String& json) {
   server.sendHeader("Access-Control-Allow-Origin", "*");
   server.send(code, "application/json", json);
+}
+
+String jsonEscape(const String& in) {
+  String out;
+  out.reserve(in.length() + 4);
+  for (size_t i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  return out;
 }
 
 // -----------------------------------------------------------------------
@@ -724,7 +779,7 @@ tr:hover td{background:#13131e}
 .subtabpanel.active{display:block}
 .spinner{display:inline-block;width:14px;height:14px;border:2px solid #FFD70040;border-top-color:#FFD700;border-radius:50%;animation:spin 0.8s linear infinite;vertical-align:middle;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
-input[type=number],input[type=text],select{background:#0d0d18;border:1px solid #2a2a3a;color:#c8c8d0;padding:5px 8px;border-radius:4px;font-family:inherit;font-size:0.85em;width:70px}
+input[type=number],input[type=text],input[type=password],select{background:#0d0d18;border:1px solid #2a2a3a;color:#c8c8d0;padding:5px 8px;border-radius:4px;font-family:inherit;font-size:0.85em;width:70px}
 input[type=range]{accent-color:#FFD700;width:100%;margin:6px 0}
 .hex-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .hex-row label{font-size:0.75em;color:#888;display:flex;flex-direction:column;align-items:center;gap:2px}
@@ -851,8 +906,16 @@ input[type=range]{accent-color:#FFD700;width:100%;margin:6px 0}
   <div class="card">
     <h2>&#x2699; WIFI SETTINGS</h2>
     <div class="status-bar" id="wifi-status-bar">Loading...</div>
-    <button class="btn" onclick="connectWifi()">Connect to Known WiFi</button>
+    <button class="btn" onclick="connectWifi()">Reconnect</button>
     <button class="btn danger" onclick="disconnectWifi()">Disconnect WiFi</button>
+    <h3>Set Home Network</h3>
+    <button class="btn" onclick="scanWifi()">&#x1F50D; Scan for Networks</button>
+    <span id="wifi-scan-spinner" style="display:none"><span class="spinner"></span>Scanning...</span>
+    <div class="radio-list" id="wifi-scan-list"></div>
+    <input type="text" id="wifi-ssid-input" placeholder="Network name (SSID)" style="width:100%;margin:4px 0">
+    <input type="password" id="wifi-pass-input" placeholder="Password" style="width:100%;margin:4px 0">
+    <button class="btn" onclick="saveWifi()">Save &amp; Connect</button>
+    <button class="btn danger" onclick="forgetWifi()">Forget Saved WiFi</button>
   </div>
   <div class="card">
     <h2>DEVICE INFO</h2>
@@ -1020,12 +1083,47 @@ var connectedDroidIdx = -1;
     var bar = document.getElementById('wifi-status-bar');
     var info = document.getElementById('device-info');
     var wifiStr = data.wifiConnected ? '<span class="ok">Connected</span> &bull; STA IP: <span>' + data.wifiIP + '</span>' : '<span class="warn">Not connected to internet</span>';
+    if (data.wifiSavedSSID) wifiStr += ' &bull; Saved network: <span>' + esc(data.wifiSavedSSID) + '</span>';
     bar.innerHTML = 'AP: <span>' + data.apIP + '</span> &bull; ' + wifiStr;
     info.innerHTML = 'State: <span>' + data.state + '</span> &bull; Droids found: <span>' + data.droidCount + '</span> &bull; Droid connected: <span>' + (data.droidConnected ? 'Yes' : 'No') + '</span>';
   });
 }
  function connectWifi() { api('POST', '/api/wifi/connect').then(() => { setTimeout(refreshStatus, 10000); }); }
  function disconnectWifi() { api('POST', '/api/wifi/off').then(() => setTimeout(refreshStatus, 1000)); }
+
+ function scanWifi() {
+  var sp = document.getElementById('wifi-scan-spinner');
+  var list = document.getElementById('wifi-scan-list');
+  sp.style.display = 'inline';
+  list.innerHTML = '';
+  api('GET', '/api/wifi/scan').then(data => {
+    sp.style.display = 'none';
+    if (!data.length) { list.innerHTML = '<div class="info">No networks found</div>'; return; }
+    list.innerHTML = data.map(function(n) {
+      var bars = Math.max(0, Math.min(4, Math.round((n.rssi + 100) / 15)));
+      return '<label onclick="document.getElementById(\'wifi-ssid-input\').value=' + JSON.stringify(n.ssid) + '">' +
+        (n.secure ? '&#x1F512; ' : '&#x1F513; ') + esc(n.ssid) +
+        ' <span class="rssi-bar"><span class="rssi-fill" style="width:' + (bars * 25) + '%"></span></span></label>';
+    }).join('');
+  }).catch(() => { sp.style.display = 'none'; });
+}
+
+ function saveWifi() {
+  var ssid = document.getElementById('wifi-ssid-input').value.trim();
+  var pass = document.getElementById('wifi-pass-input').value;
+  if (!ssid) { alert('Enter a network name (SSID) first.'); return; }
+  api('POST', '/api/wifi/save', 'ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(pass)).then(() => {
+    setTimeout(refreshStatus, 10000);
+  });
+}
+
+ function forgetWifi() {
+  api('POST', '/api/wifi/forget').then(() => {
+    document.getElementById('wifi-ssid-input').value = '';
+    document.getElementById('wifi-pass-input').value = '';
+    refreshStatus();
+  });
+}
 
  function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
@@ -1084,6 +1182,11 @@ void handleStatus() {
   bool wifiConnected  = (WiFi.status() == WL_CONNECTED);
   String staIP = wifiConnected ? WiFi.localIP().toString() : "";
   String apIP  = WiFi.softAPIP().toString();
+#ifdef USE_NVS
+  String savedSsid = preferences.getString("wifi_ssid", "");
+#else
+  String savedSsid = "";
+#endif
 
   String json = "{";
   json += "\"state\":\"" + stateStr + "\",";
@@ -1095,6 +1198,7 @@ void handleStatus() {
   json += "\"droidCount\":" + String(droid_count) + ",";
   json += "\"wifiConnected\":" + String(wifiConnected ? "true" : "false") + ",";
   json += "\"wifiIP\":\"" + staIP + "\",";
+  json += "\"wifiSavedSSID\":\"" + jsonEscape(savedSsid) + "\",";
   json += "\"apIP\":\"" + apIP + "\"";
   json += "}";
 
@@ -1293,6 +1397,50 @@ void handleWifiOff() {
   sendJSON(200, "{\"ok\":true}");
 }
 
+void handleWifiScan() {
+  int n = WiFi.scanNetworks();
+  String json = "[";
+  for (int i = 0; i < n; i++) {
+    if (i) json += ",";
+    json += "{\"ssid\":\"" + jsonEscape(WiFi.SSID(i)) + "\",";
+    json += "\"rssi\":" + String(WiFi.RSSI(i)) + ",";
+    json += "\"secure\":" + String(WiFi.encryptionType(i) != WIFI_AUTH_OPEN ? "true" : "false") + "}";
+  }
+  json += "]";
+  WiFi.scanDelete();
+  sendJSON(200, json);
+}
+
+void handleWifiSave() {
+  String ssid = server.hasArg("ssid") ? server.arg("ssid") : "";
+  String pass = server.hasArg("password") ? server.arg("password") : "";
+  ssid.trim();
+
+  if (ssid.length() == 0) {
+    sendJSON(400, "{\"ok\":false,\"error\":\"SSID required\"}");
+    return;
+  }
+
+#ifdef USE_NVS
+  preferences.putString("wifi_ssid", ssid);
+  preferences.putString("wifi_pass", pass);
+#endif
+
+  state = SETTINGS_WIFI_CONNECTING;
+  sendJSON(200, "{\"ok\":true,\"message\":\"Saved. Connecting...\"}");
+  action_pending = true;
+}
+
+void handleWifiForget() {
+#ifdef USE_NVS
+  preferences.remove("wifi_ssid");
+  preferences.remove("wifi_pass");
+#endif
+  wifi_off();
+  state = TOP_MENU;
+  sendJSON(200, "{\"ok\":true}");
+}
+
 void handleBeaconExpert() {
   // Read type
   String btype = server.hasArg("type") ? server.arg("type") : "DROID";
@@ -1363,9 +1511,15 @@ void setup() {
   SERIAL_PRINT("AP IP: ");
   SERIAL_PRINTLN(WiFi.softAPIP().toString().c_str());
 
+#ifdef USE_NVS
+  if (wifi_has_saved_network() || wait_times_wifi_configured()) {
+    wifi_connect_any();
+  }
+#else
   if (wait_times_wifi_configured()) {
     wifi_connect_known();
   }
+#endif
 
   // Register web server routes
   server.on("/",                   HTTP_GET,  handleRoot);
@@ -1387,6 +1541,9 @@ void setup() {
   server.on("/api/droid/volume",   HTTP_POST, handleDroidVolume);
   server.on("/api/wifi/connect",   HTTP_POST, handleWifiConnect);
   server.on("/api/wifi/off",       HTTP_POST, handleWifiOff);
+  server.on("/api/wifi/scan",      HTTP_GET,  handleWifiScan);
+  server.on("/api/wifi/save",      HTTP_POST, handleWifiSave);
+  server.on("/api/wifi/forget",    HTTP_POST, handleWifiForget);
 
   server.begin();
   SERIAL_PRINTLN("Web server started.");
@@ -1403,7 +1560,7 @@ void loop() {
     case SETTINGS_WIFI_CONNECTING:
       if (action_pending) {
         action_pending = false;
-        wifi_connect_known();
+        wifi_connect_any();
         state = TOP_MENU;
       }
       break;
